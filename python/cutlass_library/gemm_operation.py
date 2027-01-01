@@ -1048,7 +1048,7 @@ ${compile_guard_end}
       element_a = f'cute::tuple<{str(element_a)},{str(DataTypeTag[operation.ScaleFactorA])}>'
       element_b = f'cute::tuple<{str(element_b)},{str(DataTypeTag[operation.ScaleFactorB])}>'
 
-      if is_moe(operation.gemm_kind):
+      if is_moe(operation.gemm_kind) or (is_grouped(operation.gemm_kind) and operation.arch >= 120):
         if DataTypeSize[operation.A.element] == 4 and operation.ScaleFactorA == DataType.ue4m3:
           element_a = f"cutlass::nv_float4_t<{DataTypeTag[operation.A.element]}>"
 

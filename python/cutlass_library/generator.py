@@ -11583,9 +11583,9 @@ def GenerateSM120_TensorOp_fp4_UMMA_gemm_with_block_scaled(manifest, cuda_versio
       for tile_size in tile_sizes:
         # nvf4 kernel only supports ue4m3 SF
         # mxf4 kernel only supports ue8m0 SF
-        # grouped schedules only support ue8m0 (MXF4); NVF4 (ue4m3) grouped requires
-        # NVF4-specific PtrArray schedule tags not yet available
-        if (is_grouped_schedule and math_inst.element_scale_factor == DataType.ue8m0) or \
+        # grouped schedules collapse to generic PtrArray tags and support both
+        # ue8m0 (MXF4) and ue4m3 (NVF4, emitted with cutlass::nv_float4_t operands)
+        if (is_grouped_schedule and math_inst.element_scale_factor in (DataType.ue8m0, DataType.ue4m3)) or \
            (not is_grouped_schedule and math_inst.element_scale_factor == DataType.ue4m3 and is_nvf4(kernel_schedule)) or \
            (not is_grouped_schedule and math_inst.element_scale_factor == DataType.ue8m0 and not is_nvf4(kernel_schedule)):
           tile_descriptions.append(
@@ -11669,7 +11669,15 @@ def GenerateSM120_TensorOp_fp4_UMMA_gemm_with_block_scaled(manifest, cuda_versio
         layout[2][1] = 128 // DataTypeSize[data_types[0]["d_type"]]
 
       for data_type in data_types:
-        CreateGemmUniversal3xOperator(manifest, layouts, tile_descriptions, data_type,
+        filtered_tiles = tile_descriptions
+        if is_grouped_schedule and math_inst.element_scale_factor == DataType.ue4m3:
+          # SM120 row-major epilogue requires EpilogueTile_N (= min(TileN, 32)) to be a multiple of
+          # 16 bytes / sizeof(ElementD) (16 for 8-bit D, 32 for 4-bit D) and SFD vector_size.
+          min_tile_n = 128 // DataTypeSize[data_type["d_type"]]
+          if data_type["sfd_type"]["vector_size"] is not None:
+            min_tile_n = max(min_tile_n, data_type["sfd_type"]["vector_size"])
+          filtered_tiles = [td for td in tile_descriptions if td.tile_shape[1] >= min_tile_n]
+        CreateGemmUniversal3xOperator(manifest, layouts, filtered_tiles, data_type,
           [[kernel_schedule, EpilogueScheduleType.ScheduleAuto]],
           tile_schedulers = tile_schedulers(data_type["sfd_type"], kernel_schedule),
           gemm_kind = gemm_kind
